@@ -12,5 +12,6 @@ if [ -z "$swag_bin" ]; then
 fi
 
 out=$("$swag_bin" init --parseDependency --parseInternal 2>&1) && rc=0 || rc=$?
-printf '%s\n' "$out" | grep -v 'warning: failed to evaluate const .* at .*src/runtime/' || true
+# The warning names a stdlib path, so accept both `/` and `\` separators.
+printf '%s\n' "$out" | grep -v 'warning: failed to evaluate const .* at .*src[\\/]runtime[\\/]' || true
 exit "$rc"
