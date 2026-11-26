@@ -179,6 +179,10 @@ export default defineNuxtConfig({
         // them, so keep the output at parity with the default.
         if (warning.code === 'CIRCULAR_DEPENDENCY') return
         if (warning.code === 'UNUSED_EXTERNAL_IMPORT' && /H3Error|deleteCookie/.test(warning.message)) return
+        // Nitro 2.14's storage virtual module imports its cache driver through a
+        // file:// URL that only resolves on POSIX; the static preset never uses
+        // it, so drop the spurious Windows UNRESOLVED_IMPORT.
+        if (/cache-driver\.mjs.*could not be resolved/.test(warning.message)) return
         warn(warning)
       },
     },
