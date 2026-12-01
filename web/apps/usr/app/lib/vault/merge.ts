@@ -47,10 +47,13 @@ function normalizeFields(input: unknown): VaultField[] {
   const out: VaultField[] = []
   for (const raw of input) {
     if (!raw || typeof raw !== 'object') continue
-    const { key, value, secret } = raw as Record<string, unknown>
+    const { key, value, secret, alias } = raw as Record<string, unknown>
     const k = str(key).trim()
     if (!k || PROTOTYPE_KEYS.includes(k)) continue
-    out.push({ key: k, value: str(value), secret: secret === true })
+    const field: VaultField = { key: k, value: str(value), secret: secret === true }
+    const label = str(alias).trim()
+    if (label) field.alias = label
+    out.push(field)
   }
   return out
 }

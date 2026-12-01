@@ -22,9 +22,9 @@ const fields = computed(() => props.entry.fields.filter((f) => f.value.trim() !=
 // has that flag set by the migration instead of a kind check here.
 const isSecret = (field: VaultField) => field.secret
 
-// Copy-all drops every visible field as one `key: value` line, matching the
-// per-field labels so the result stays readable outside the app.
-const copyAll = computed(() => fields.value.map((f) => `${f.key}: ${f.value}`).join('\n'))
+// Copy-all drops every visible field as one `label: value` line, using the
+// field's alias when it has one so the result stays readable outside the app.
+const copyAll = computed(() => fields.value.map((f) => `${f.alias?.trim() || f.key}: ${f.value}`).join('\n'))
 
 // Reveal state is per row, so reading one password does not expose the rest.
 const revealed = ref<Record<number, boolean>>({})
@@ -41,19 +41,16 @@ const updated = computed(() => {
 </script>
 
 <template>
-  <div class="cursor-pointer rounded-xl border bg-card p-4" @click="emit('open')">
-    <div class="flex items-start gap-2">
-      <!-- The heading belongs to the group; a format is the only card-level
-           label left, and it stays small so fields lead the card. -->
-      <p v-if="formatName" class="min-w-0 flex-1 truncate text-xs font-medium text-muted-foreground">{{ formatName }}</p>
-      <div v-else class="min-w-0 flex-1" />
+  <div class="@container cursor-pointer rounded-xl border bg-card p-4" @click="emit('open')">
+    <div class="mb-2.5 flex items-center gap-2">
+      <!-- Actions lead the top bar; the handle is the only drag origin, so a
+           card swipe on a phone must still scroll the board. -->
       <div class="flex shrink-0 items-center gap-0.5">
-        <!-- The handle is the only drag origin: a card swipe on a phone must
-             still scroll the board. -->
         <span
           v-if="sortable"
           class="entry-grip grid size-7 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing"
           :title="$t('vault.space.reorder')"
+          @mousedown.prevent
           @click.stop
         >
           <GripVertical class="size-3.5" />
@@ -80,7 +77,12 @@ const updated = computed(() => {
           <Trash2 class="size-3.5" />
         </UiButton>
       </div>
+      <!-- Same row as the actions; dropped once the card is too narrow to hold
+           both, instead of forcing a second line. -->
+      <span class="ml-auto hidden truncate text-xs text-muted-foreground @min-[17rem]:inline">{{ updated }}</span>
     </div>
+
+    <p v-if="formatName" class="truncate text-xs font-medium text-muted-foreground">{{ formatName }}</p>
 
     <dl v-if="fields.length" class="mt-2.5 space-y-1.5 text-sm">
       <div v-for="(field, i) in fields" :key="`${field.key}-${i}`" class="flex items-center gap-1.5">
@@ -110,9 +112,5 @@ const updated = computed(() => {
         </span>
       </div>
     </dl>
-
-    <div class="mt-3 flex items-center">
-      <span class="ml-auto text-xs text-muted-foreground">{{ updated }}</span>
-    </div>
   </div>
 </template>

@@ -61,12 +61,16 @@ function defaults(): VaultField[] {
 // Rebuild the field list from a format, keeping whatever the user already
 // typed under matching keys.
 function applyType(type: VaultRecordType) {
-  const values = new Map(form.fields.map((f) => [f.key.toLowerCase(), f.value]))
-  form.fields = type.fields.map((f) => ({
-    key: f.key,
-    value: values.get(f.key.toLowerCase()) ?? '',
-    secret: f.secret,
-  }))
+  const previous = new Map(form.fields.map((f) => [f.key.toLowerCase(), f]))
+  form.fields = type.fields.map((f) => {
+    const prev = previous.get(f.key.toLowerCase())
+    return {
+      key: f.key,
+      value: prev?.value ?? '',
+      secret: f.secret,
+      ...(prev?.alias ? { alias: prev.alias } : {}),
+    }
+  })
 }
 
 watch(open, (isOpen) => {
@@ -112,7 +116,14 @@ async function save() {
     const payload = {
       spaceId: form.spaceId,
       group: form.group,
-      fields: form.fields.filter((f) => f.key.trim()),
+      fields: form.fields
+        .filter((f) => f.key.trim())
+        .map((f) => ({
+          key: f.key.trim(),
+          value: f.value,
+          secret: f.secret,
+          ...(f.alias?.trim() ? { alias: f.alias.trim() } : {}),
+        })),
       typeId: form.typeId || undefined,
       notes: form.notes,
       url: form.url,
@@ -185,7 +196,8 @@ async function save() {
         <p v-else-if="formatMissing" class="text-xs text-muted-foreground">{{ $t('vault.entry.format.missing') }}</p>
 
         <div v-for="(field, i) in form.fields" :key="i" class="flex items-center gap-2">
-          <UiInput v-model="field.key" class="w-32 shrink-0" :placeholder="$t('vault.entry.field.key')" :disabled="!!activeType" />
+          <UiInput v-model="field.key" class="w-24 shrink-0 sm:w-32" :placeholder="$t('vault.entry.field.key')" :disabled="!!activeType" />
+          <UiInput v-model="field.alias" class="w-20 shrink-0 sm:w-28" :placeholder="$t('vault.entry.field.alias')" />
           <UiInput
             v-model="field.value"
             class="min-w-0 flex-1"

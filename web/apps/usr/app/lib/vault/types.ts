@@ -91,6 +91,10 @@ export interface VaultField {
   key: string
   value: string
   secret: boolean
+  // Optional display label used by "copy all": when set it replaces the raw
+  // key in the copied `label: value` line. Purely presentational, so it is not
+  // exported to TOML and never affects lookups.
+  alias?: string
 }
 
 // A record format: the field shape the user defined once, reused by every

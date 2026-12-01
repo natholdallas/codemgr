@@ -178,6 +178,7 @@ export default {
   'vault.entry.fields': 'Fields',
   'vault.entry.field.key': 'Field name',
   'vault.entry.field.value': 'Value',
+  'vault.entry.field.alias': 'Alias',
   'vault.entry.field.secret': 'Secret',
   'vault.entry.field.add': 'Add field',
   'vault.entry.notes': 'Notes',

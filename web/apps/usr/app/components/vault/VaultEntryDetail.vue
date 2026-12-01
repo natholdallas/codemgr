@@ -26,8 +26,8 @@ const groupLabel = computed(() => props.entry?.group || $t('vault.group.none'))
 // Same rule as the card: empty values have nothing to show, and `__` keys are
 // import metadata that older parsers stored as ordinary fields.
 const fields = computed(() => (props.entry?.fields ?? []).filter((f) => f.value.trim() !== '' && !f.key.startsWith('__')))
-// One `key: value` line per field, so the clipboard matches the sheet rows.
-const copyAll = computed(() => fields.value.map((f) => `${f.key}: ${f.value}`).join('\n'))
+// One `label: value` line per field; a field's alias replaces its raw key.
+const copyAll = computed(() => fields.value.map((f) => `${f.alias?.trim() || f.key}: ${f.value}`).join('\n'))
 const vault = useVaultStore()
 const formatName = computed(() => {
   const typeId = props.entry?.typeId

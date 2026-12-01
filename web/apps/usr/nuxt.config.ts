@@ -53,6 +53,12 @@ export default defineNuxtConfig({
   },
 
   vite: {
+    // The shadcn workspace package resolves its own copy of `vue-sonner`, and
+    // sonner keeps the toast list in module scope. Two copies mean a toast
+    // raised inside a shared component (e.g. <UixCopyable>) is pushed into an
+    // instance <UiToaster/> never subscribes to, so it silently never renders.
+    // Dedupe so every importer shares the app's instance.
+    resolve: { dedupe: ['vue-sonner'] },
     build: {
       // Rolldown reports per-plugin build time on every production build; it is
       // diagnostic output, not a problem in this workspace.

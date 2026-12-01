@@ -158,7 +158,7 @@ async function removeEntry() {
 
 <template>
   <ComCtl scroll>
-    <div class="p-3 sm:p-4">
+    <div class="p-3 select-none sm:p-4">
       <VaultEmpty v-if="!vault.entries.length" @new="openEntry()" />
 
       <UiEmpty v-else-if="!filteredEntries.length" class="mx-auto mt-10 max-w-md border-dashed">
@@ -172,12 +172,18 @@ async function removeEntry() {
       </UiEmpty>
 
       <div v-else>
+        <!-- forceFallback: a native HTML5 drag swallows wheel events, so the
+             board cannot be scrolled mid-drag; the fallback uses mouse events,
+             which leave the wheel alone. fallbackOnBody keeps the clone visible
+             when it leaves this list. -->
         <VueDraggable
           v-model="orderedGroups"
           :animation="150"
           handle=".group-grip"
           :delay="250"
           :delay-on-touch-only="true"
+          :force-fallback="true"
+          fallback-on-body
           ghost-class="opacity-40"
           :disabled="!canDragGroups"
           class="space-y-2"
@@ -191,6 +197,7 @@ async function removeEntry() {
                 v-if="group.group && canDragGroups"
                 class="group-grip grid size-7 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing"
                 :title="$t('vault.space.reorder')"
+                @mousedown.prevent
                 @click.stop
               >
                 <GripVertical class="size-4" />
@@ -224,12 +231,15 @@ async function removeEntry() {
                 <span class="truncate">{{ group.spaceName }}</span>
               </span>
             </header>
+            <!-- Same wheel/fallback reason as the group list above. -->
             <VueDraggable
               v-model="group.entries"
               :animation="150"
               handle=".entry-grip"
               :delay="250"
               :delay-on-touch-only="true"
+              :force-fallback="true"
+              fallback-on-body
               ghost-class="opacity-40"
               :disabled="!canDragCards"
               class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"

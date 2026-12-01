@@ -178,6 +178,7 @@ export default {
   'vault.entry.fields': '字段',
   'vault.entry.field.key': '字段名',
   'vault.entry.field.value': '值',
+  'vault.entry.field.alias': '别名',
   'vault.entry.field.secret': '敏感',
   'vault.entry.field.add': '添加字段',
   'vault.entry.notes': '备注',
