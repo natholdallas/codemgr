@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { Languages, Moon, ShieldCheck, Sun } from '@lucide/vue'
+import { locales } from '~/lib/locale'
 
 const { locale, setLocale } = useI18n()
 const isDark = useDark()
 
-const localeLabel = computed(() => (locale.value === 'zh-CN' ? '中文' : 'English'))
-
-function toggleLocale() {
-  setLocale(locale.value === 'zh-CN' ? 'en-US' : 'zh-CN')
+function changeLocale(event: Event) {
+  setLocale((event.target as HTMLSelectElement).value as Parameters<typeof setLocale>[0])
 }
 
 function toggleTheme() {
@@ -42,10 +41,19 @@ const year = new Date().getFullYear()
         </nav>
 
         <div class="flex items-center gap-1">
-          <UiButton variant="ghost" size="sm" class="gap-1.5 font-medium" @click="toggleLocale">
+          <label
+            class="inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
+          >
             <Languages class="size-4" />
-            {{ localeLabel }}
-          </UiButton>
+            <select
+              :value="locale"
+              :aria-label="$t('switch.locale')"
+              class="cursor-pointer appearance-none bg-transparent outline-none"
+              @change="changeLocale"
+            >
+              <option v-for="item in Object.values(locales)" :key="item.v" :value="item.v">{{ $t(item.k) }}</option>
+            </select>
+          </label>
           <UiButton variant="ghost" size="icon" @click="toggleTheme">
             <Sun v-if="isDark" class="size-5" />
             <Moon v-else class="size-5" />

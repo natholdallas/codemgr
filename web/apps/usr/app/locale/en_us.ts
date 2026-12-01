@@ -12,7 +12,9 @@ export default {
   'locale': 'Language',
   'locale.desc': 'Choose your preferred language',
   'locale.en.us': 'English',
-  'locale.zh.cn': 'Chinese',
+  'locale.zh.cn': 'Simplified Chinese',
+  'locale.zh.tw': 'Traditional Chinese',
+  'locale.ja.jp': 'Japanese',
 
   'profile': 'Profile',
   'profile.local': 'Local user',

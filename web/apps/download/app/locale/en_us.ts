@@ -50,4 +50,9 @@ export default {
   'download.feature.sync': 'Multi-device sync',
   'download.feature.desktop': 'Native desktop app',
   'download.footer': 'Codemgr Vault — end-to-end encrypted password manager.',
+
+  'locale.en.us': 'English',
+  'locale.zh.cn': 'Simplified Chinese',
+  'locale.zh.tw': 'Traditional Chinese',
+  'locale.ja.jp': 'Japanese',
 }

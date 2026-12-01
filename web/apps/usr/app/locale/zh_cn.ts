@@ -13,6 +13,8 @@ export default {
   'locale.desc': '选择您的首选语言',
   'locale.en.us': '英语',
   'locale.zh.cn': '简中',
+  'locale.zh.tw': '繁中',
+  'locale.ja.jp': '日语',
 
   'profile': '个人',
   'profile.local': '本地用户',

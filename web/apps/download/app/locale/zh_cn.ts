@@ -50,4 +50,9 @@ export default {
   'download.feature.sync': '多端同步',
   'download.feature.desktop': '原生桌面应用',
   'download.footer': 'Codemgr 保险箱 — 端到端加密密码管理器。',
+
+  'locale.en.us': '英语',
+  'locale.zh.cn': '简体中文',
+  'locale.zh.tw': '繁体中文',
+  'locale.ja.jp': '日语',
 }

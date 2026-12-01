@@ -50,6 +50,8 @@ export default {
 
   'locale.en.us': 'English',
   'locale.zh.cn': 'Simplified Chinese',
+  'locale.zh.tw': 'Traditional Chinese',
+  'locale.ja.jp': 'Japanese',
 
   'urls.index': 'Dashboard',
   'urls.admin': 'Admin',

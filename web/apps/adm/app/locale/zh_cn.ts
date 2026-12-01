@@ -50,6 +50,8 @@ export default {
 
   'locale.en.us': '英语',
   'locale.zh.cn': '简体中文',
+  'locale.zh.tw': '繁体中文',
+  'locale.ja.jp': '日语',
 
   'urls.index': '仪表盘',
   'urls.admin': '管理员账号管理',
