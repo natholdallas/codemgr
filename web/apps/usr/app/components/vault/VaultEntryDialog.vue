@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Plus, X } from '@lucide/vue'
 import { toast } from 'vue-sonner'
-import { ENTRY_KINDS, PROTOTYPE_KEYS } from '~/lib/vault/types'
-import type { EntryKind, VaultEntry, VaultField, VaultRecordType } from '~/lib/vault/types'
+import { PROTOTYPE_KEYS } from '~/lib/vault/types'
+import type { VaultEntry, VaultField, VaultRecordType } from '~/lib/vault/types'
 
 const props = defineProps<{
   entry: VaultEntry | null
@@ -12,15 +12,10 @@ const open = defineModel<boolean>('open', { default: false })
 const vault = useVaultStore()
 
 const form = reactive({
-  title: '',
   spaceId: '',
   group: '',
-  kind: 'login' as EntryKind,
-  tags: [] as string[],
   fields: [] as VaultField[],
   typeId: '',
-  icon: '',
-  color: '',
   notes: '',
   url: '',
 })
@@ -35,10 +30,12 @@ const formatMissing = computed(() => !!props.entry?.typeId && !form.typeId)
 
 const NO_FORMAT = '__none__'
 
-// Groups already used in the selected space, offered as datalist suggestions so
-// a new record joins an existing card instead of creating a near-duplicate.
+// Groups already known in the selected space, offered as suggestions so a new
+// record joins an existing group instead of creating a near-duplicate.
 const groupOptions = computed(() => {
   const seen = new Set<string>()
+  const space = vault.spaces.find((s) => s.id === form.spaceId)
+  for (const group of space?.groups ?? []) seen.add(group.name)
   for (const entry of vault.entries) {
     if (entry.spaceId !== form.spaceId || !entry.group) continue
     seen.add(entry.group)
@@ -48,10 +45,6 @@ const groupOptions = computed(() => {
 
 function setSpace(value: unknown) {
   form.spaceId = String(value)
-}
-
-function setKind(value: unknown) {
-  form.kind = String(value) as EntryKind
 }
 
 function setFormat(value: unknown) {
@@ -79,16 +72,11 @@ function applyType(type: VaultRecordType) {
 watch(open, (isOpen) => {
   if (!isOpen) return
   const spaceId = props.entry?.spaceId ?? props.defaultSpaceId ?? vault.spaces[0]?.id ?? ''
-  form.title = props.entry?.title ?? ''
   form.spaceId = vault.spaces.some((s) => s.id === spaceId) ? spaceId : (vault.spaces[0]?.id ?? '')
   form.group = props.entry?.group ?? ''
-  form.kind = props.entry?.kind ?? 'login'
-  form.tags = [...(props.entry?.tags ?? [])]
   form.fields = props.entry ? props.entry.fields.map((f) => ({ ...f })) : defaults()
   form.notes = props.entry?.notes ?? ''
   form.url = props.entry?.url ?? ''
-  form.icon = props.entry?.icon ?? ''
-  form.color = props.entry?.color ?? ''
   const typeId = props.entry?.typeId ?? ''
   form.typeId = vault.types.some((t) => t.id === typeId) ? typeId : ''
 })
@@ -104,7 +92,6 @@ watch(
 // Rejects what the TOML layer and the store cannot round-trip: empty keys,
 // duplicate keys, the `_` metadata namespace and prototype-poisoning names.
 function invalid(): string | null {
-  if (!form.title.trim()) return $t('vault.entry.title')
   if (!form.spaceId) return $t('vault.entry.space')
   const keys = form.fields.map((f) => f.key.trim())
   if (keys.some((k) => !k)) return $t('vault.entry.field.key')
@@ -123,15 +110,10 @@ async function save() {
   saving.value = true
   try {
     const payload = {
-      title: form.title,
       spaceId: form.spaceId,
       group: form.group,
-      kind: form.kind,
-      tags: form.tags,
       fields: form.fields.filter((f) => f.key.trim()),
       typeId: form.typeId || undefined,
-      icon: form.icon,
-      color: form.color,
       notes: form.notes,
       url: form.url,
     }
@@ -156,11 +138,7 @@ async function save() {
     @confirm="save"
   >
     <div class="space-y-4">
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div class="space-y-1.5">
-          <UiLabel for="entry-title">{{ $t('vault.entry.title') }}</UiLabel>
-          <UiInput id="entry-title" v-model="form.title" :placeholder="$t('vault.entry.title.placeholder')" />
-        </div>
+      <div class="grid gap-3 sm:grid-cols-3">
         <div class="space-y-1.5">
           <UiLabel for="entry-space">{{ $t('vault.entry.space') }}</UiLabel>
           <UiSelect :model-value="form.spaceId" @update:model-value="setSpace">
@@ -174,21 +152,7 @@ async function save() {
         </div>
         <div class="space-y-1.5">
           <UiLabel for="entry-group">{{ $t('vault.entry.group') }}</UiLabel>
-          <UiInput id="entry-group" v-model="form.group" list="entry-group-options" :placeholder="$t('vault.group.none')" />
-          <datalist id="entry-group-options">
-            <option v-for="option in groupOptions" :key="option" :value="option" />
-          </datalist>
-        </div>
-        <div class="space-y-1.5">
-          <UiLabel for="entry-kind">{{ $t('vault.entry.kind') }}</UiLabel>
-          <UiSelect :model-value="form.kind" @update:model-value="setKind">
-            <UiSelectTrigger id="entry-kind" class="w-full">
-              <UiSelectValue :placeholder="$t('vault.entry.kind')" />
-            </UiSelectTrigger>
-            <UiSelectContent>
-              <UiSelectItem v-for="kind in ENTRY_KINDS" :key="kind" :value="kind">{{ $t(`vault.kind.${kind}`) }}</UiSelectItem>
-            </UiSelectContent>
-          </UiSelect>
+          <VaultGroupSelect id="entry-group" v-model="form.group" :options="groupOptions" :placeholder="$t('vault.group.none')" />
         </div>
         <div class="space-y-1.5">
           <UiLabel for="entry-format">{{ $t('vault.entry.format') }}</UiLabel>
@@ -202,29 +166,10 @@ async function save() {
             </UiSelectContent>
           </UiSelect>
         </div>
-        <div class="space-y-1.5 sm:col-span-2">
+        <div class="space-y-1.5 sm:col-span-3">
           <UiLabel>{{ $t('vault.entry.url') }}</UiLabel>
           <UiInput v-model="form.url" placeholder="https://" />
         </div>
-        <div class="space-y-2 sm:col-span-2">
-          <UiLabel>{{ $t('vault.entry.icon') }}</UiLabel>
-          <VaultIconPicker v-model="form.icon" />
-        </div>
-        <div class="space-y-2 sm:col-span-2">
-          <UiLabel>{{ $t('vault.entry.color') }}</UiLabel>
-          <VaultColorPicker v-model="form.color" inherit :inherit-label="$t('vault.color.inherit')" />
-        </div>
-      </div>
-
-      <div class="space-y-1.5">
-        <UiLabel>{{ $t('vault.entry.tags') }}</UiLabel>
-        <UiTagsInput v-model="form.tags">
-          <UiTagsInputItem v-for="tag in form.tags" :key="tag" :value="tag">
-            <UiTagsInputItemText />
-            <UiTagsInputItemDelete />
-          </UiTagsInputItem>
-          <UiTagsInputInput :placeholder="$t('vault.entry.tags.placeholder')" />
-        </UiTagsInput>
       </div>
 
       <div class="space-y-2">

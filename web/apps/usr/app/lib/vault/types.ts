@@ -2,12 +2,12 @@
 // only ever persisted after encryption (see crypto.ts) or as an exported TOML
 // file the user asked for.
 
-export type EntryKind = 'login' | 'key' | 'server' | 'note' | 'custom'
-
 // Bumped when the encrypted document gains a shape older clients cannot keep.
 // The envelope version stays 1: its format did not change, only the plaintext
-// it wraps.
-export const DOC_VERSION = 3
+// it wraps. 5 dropped entry titles and card icons: a group is the heading now,
+// and its icon is group metadata. normalizeDoc migrates every older shape,
+// moving an ungrouped entry's title onto its group so no visible label is lost.
+export const DOC_VERSION = 5
 
 // Icons are stored as keys from this closed set; the UI maps them to lucide
 // components. Storing a key rather than a component name keeps the ciphertext
@@ -60,6 +60,16 @@ export function isVaultIcon(value: unknown): value is VaultIcon {
   return typeof value === 'string' && (ENTRY_ICONS as readonly string[]).includes(value)
 }
 
+// Heading metadata for one group of records inside a space. Entries keep the
+// label in `group`; this record owns what is shown above them and where the
+// section sits. The array in `VaultSpace.groups` is the display order.
+export interface VaultGroup {
+  name: string
+  icon?: VaultIcon
+  // `#rrggbb` tint for the group's icon tile.
+  color?: string
+}
+
 export interface VaultSpace {
   id: string
   name: string
@@ -69,6 +79,9 @@ export interface VaultSpace {
   // back to creation order — the ordering every existing vault already has.
   order: number
   icon?: VaultIcon
+  // Group sections in display order. A label absent from the array sorts after
+  // the listed ones, so a group added outside the UI still renders.
+  groups: VaultGroup[]
   createdAt: string
   updatedAt: string
   deletedAt?: string
@@ -108,21 +121,17 @@ export interface VaultSource {
 export interface VaultEntry {
   id: string
   spaceId: string
-  title: string
-  kind: EntryKind
-  // User-editable grouping label, independent of spaces and formats. Empty
-  // means ungrouped; imports fill it from the TOML table path.
+  // User-editable grouping label; the group's heading is the card's title, so
+  // there is no per-entry title. Empty means ungrouped; imports fill it from
+  // the TOML table path.
   group: string
-  tags: string[]
   fields: VaultField[]
+  // Position inside its group: `0` everywhere (every pre-v4 document) falls
+  // through to creation order, which is the order those records already had.
+  order: number
   // Format the record was created from; absent for free-form records and for
   // records imported from TOML.
   typeId?: string
-  // User-chosen override; the kind's icon is used when absent.
-  icon?: VaultIcon
-  // Card accent override. Absent cards fall back to the space color, so a card
-  // only stores a color when it deliberately differs from its space.
-  color?: string
   notes: string
   url: string
   source?: VaultSource
@@ -132,8 +141,8 @@ export interface VaultEntry {
 }
 
 export interface VaultDoc {
-  // 1 and 2 are only ever produced by older clients; normalizeDoc upgrades them.
-  v: 1 | 2 | typeof DOC_VERSION
+  // 1–4 are only ever produced by older clients; normalizeDoc upgrades them.
+  v: 1 | 2 | 3 | 4 | typeof DOC_VERSION
   updatedAt: string
   spaces: VaultSpace[]
   entries: VaultEntry[]
@@ -193,8 +202,6 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i
 export function isHexColor(value: unknown): value is string {
   return typeof value === 'string' && HEX_COLOR.test(value)
 }
-
-export const ENTRY_KINDS: EntryKind[] = ['login', 'key', 'server', 'note', 'custom']
 
 // Built-in record presets. They are read-only: creating a format copies the
 // fields out, and the user can disable a preset without losing the copy they

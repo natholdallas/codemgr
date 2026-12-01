@@ -1,13 +1,8 @@
 <script setup lang="ts">
-import { Ban, Check, Pipette } from '@lucide/vue'
+import { Check, Pipette } from '@lucide/vue'
 import { SPACE_COLORS, isHexColor } from '~/lib/vault/types'
 
 const model = defineModel<string>({ default: '' })
-const props = defineProps<{
-  // Offer an explicit "no color" choice that falls back to the space color.
-  inherit?: boolean
-  inheritLabel?: string
-}>()
 
 const inPalette = computed(() => (SPACE_COLORS as readonly string[]).includes(model.value))
 // A previously picked custom hex must stay visible and selected, so the swatch
@@ -23,20 +18,6 @@ function onCustom(event: Event) {
 
 <template>
   <div class="grid grid-cols-[repeat(auto-fill,minmax(1.75rem,1fr))] gap-1.5">
-    <button
-      v-if="props.inherit"
-      type="button"
-      :class="[
-        'grid size-7 place-items-center rounded-full border border-dashed text-muted-foreground transition-colors ring-offset-2 ring-offset-background hover:bg-accent hover:text-accent-foreground',
-        model === '' ? 'ring-2 ring-ring' : '',
-      ]"
-      :title="props.inheritLabel"
-      :aria-label="props.inheritLabel"
-      @click="model = ''"
-    >
-      <Ban class="size-3.5" />
-    </button>
-
     <button
       v-for="color in SPACE_COLORS"
       :key="color"

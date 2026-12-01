@@ -15,7 +15,11 @@ const model = defineModel<PasswordIn>({ default: () => inst(PasswordIn) })
 const schema = toTypedSchema(
   z.object({
     account: z.string({ message: $t('va.required') }).min(1, { message: $t('va.required') }),
-    password: z.string({ message: $t('va.required') }).min(8, { message: $t('va.min', { v: 8 }) }),
+    // Sign-in must not enforce the sign-up length policy: the stored hash is the
+    // only gate, and accounts created through the CLI (or before the policy
+    // existed) may carry a shorter password. A minimum here would block them
+    // before the request ever leaves the browser.
+    password: z.string({ message: $t('va.required') }).min(1, { message: $t('va.required') }),
   }),
 )
 </script>

@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { Pencil, Search, Trash2 } from '@lucide/vue'
+import { GripVertical, Search, Trash2 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
+import { VueDraggable } from 'vue-draggable-plus'
 import { ALL_SPACES } from '~/stores/vault'
-import type { VaultEntry } from '~/lib/vault/types'
+import { vaultIcon } from '~/lib/vault/icons'
+import type { VaultEntry, VaultIcon } from '~/lib/vault/types'
 
 definePageMeta({
   name: 'index',
@@ -11,7 +13,7 @@ definePageMeta({
 
 const vault = useVaultStore()
 const { openEntry } = useVaultDialogs()
-const { filteredEntries } = storeToRefs(vault)
+const { filteredEntries, query, activeTypeId, sort } = storeToRefs(vault)
 
 interface EntryGroup {
   key: string
@@ -21,8 +23,32 @@ interface EntryGroup {
   spaceId: string
   spaceName: string
   spaceColor: string
+  icon?: VaultIcon
+  color?: string
   entries: VaultEntry[]
 }
+
+// Sidebar position of a space, so "All items" clusters every space's groups in
+// the order the sidebar shows them.
+const spaceRank = computed(() => new Map(vault.spaces.map((space, i) => [space.id, i])))
+
+// Explicit group order per space. A label the space never listed sorts after
+// the ones it did, then alphabetically.
+const groupRank = computed(() => {
+  const rank = new Map<string, number>()
+  for (const space of vault.spaces) space.groups.forEach((group, i) => rank.set(`${space.id}::${group.name}`, i))
+  return rank
+})
+
+// Heading metadata keyed the same way as the sections, so a group carries its
+// icon/tint wherever it is rendered.
+const groupMeta = computed(() => {
+  const map = new Map<string, { icon?: VaultIcon; color?: string }>()
+  for (const space of vault.spaces) {
+    for (const group of space.groups) map.set(`${space.id}::${group.name}`, group)
+  }
+  return map
+})
 
 // Groups belong to a space: two spaces may each keep their own `apple` card.
 const groups = computed<EntryGroup[]>(() => {
@@ -32,6 +58,7 @@ const groups = computed<EntryGroup[]>(() => {
     let group = byKey.get(key)
     if (!group) {
       const space = vault.spaces.find((s) => s.id === entry.spaceId)
+      const meta = groupMeta.value.get(key)
       group = {
         key,
         group: entry.group,
@@ -39,24 +66,76 @@ const groups = computed<EntryGroup[]>(() => {
         spaceId: entry.spaceId,
         spaceName: space?.name ?? '',
         spaceColor: space?.color ?? '',
+        icon: meta?.icon,
+        color: meta?.color,
         entries: [],
       }
       byKey.set(key, group)
     }
     group.entries.push(entry)
   }
-  // Ungrouped last, then alphabetically: grouped records are the ones the user
-  // organized on purpose.
-  return [...byKey.values()].sort((a, b) => Number(!a.group) - Number(!b.group) || a.label.localeCompare(b.label))
+  const ranks = groupRank.value
+  const spaces = spaceRank.value
+  const rankOf = (g: EntryGroup) => ranks.get(g.key) ?? Number.MAX_SAFE_INTEGER
+  // Ungrouped last, then space order, then the space's own group order:
+  // grouped records are the ones the user organized on purpose.
+  return [...byKey.values()].sort(
+    (a, b) =>
+      Number(!a.group) - Number(!b.group) ||
+      (spaces.get(a.spaceId) ?? 0) - (spaces.get(b.spaceId) ?? 0) ||
+      rankOf(a) - rankOf(b) ||
+      a.label.localeCompare(b.label),
+  )
 })
+
+// The draggable list owns its own array: mutating the derived `groups` view
+// would fight the store on every save.
+const orderedGroups = ref<EntryGroup[]>([])
+watch(
+  groups,
+  (list) => {
+    orderedGroups.value = list.map((group) => ({ ...group, entries: [...group.entries] }))
+  },
+  { immediate: true },
+)
+
+// A filtered list cannot express a whole order, so dragging is only offered on
+// the unfiltered manual view.
+const canDragCards = computed(() => sort.value === 'manual' && !query.value.trim() && !activeTypeId.value)
+// Group order is stored per space, which "All items" cannot express.
+const canDragGroups = computed(() => vault.activeSpaceId !== ALL_SPACES && !query.value.trim() && !activeTypeId.value)
+
+async function commitEntryOrder(group: EntryGroup) {
+  try {
+    await vault.$reorderEntries(
+      group.spaceId,
+      group.group,
+      group.entries.map((entry) => entry.id),
+    )
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : String(err))
+  }
+}
+
+async function commitGroupOrder() {
+  const spaceId = vault.activeSpaceId
+  if (spaceId === ALL_SPACES) return
+  try {
+    await vault.$reorderGroups(
+      spaceId,
+      orderedGroups.value.filter((group) => group.spaceId === spaceId && group.group).map((group) => group.group),
+    )
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : String(err))
+  }
+}
 
 const detail = ref<VaultEntry | null>(null)
 const detailOpen = ref(false)
 const removing = ref<VaultEntry | null>(null)
 
-const renameOpen = ref(false)
-const renameTarget = ref<EntryGroup | null>(null)
-const renameDraft = ref('')
+const groupOpen = ref(false)
+const groupTarget = ref<{ spaceId: string; name: string; icon?: VaultIcon; color?: string } | null>(null)
 
 function openDetail(entry?: VaultEntry) {
   if (!entry) return
@@ -64,21 +143,9 @@ function openDetail(entry?: VaultEntry) {
   detailOpen.value = true
 }
 
-function openRename(group: EntryGroup) {
-  renameTarget.value = group
-  renameDraft.value = group.group
-  renameOpen.value = true
-}
-
-async function renameGroup() {
-  if (!renameTarget.value) return
-  try {
-    await vault.$renameGroup(renameTarget.value.spaceId, renameTarget.value.group, renameDraft.value)
-    renameOpen.value = false
-    renameTarget.value = null
-  } catch (err) {
-    toast.error(err instanceof Error ? err.message : String(err))
-  }
+function openGroupEdit(group: EntryGroup) {
+  groupTarget.value = { spaceId: group.spaceId, name: group.group, icon: group.icon, color: group.color }
+  groupOpen.value = true
 }
 
 async function removeEntry() {
@@ -104,38 +171,83 @@ async function removeEntry() {
         </UiEmptyHeader>
       </UiEmpty>
 
-      <div v-else class="space-y-5">
-        <section v-for="group in groups" :key="group.key" class="rounded-xl border bg-muted/20 p-3 sm:p-4">
-          <header class="mb-3 flex items-center gap-2">
-            <h2 class="text-sm font-semibold">{{ group.label }}</h2>
-            <UiBadge variant="secondary" class="font-normal">{{ group.entries.length }}</UiBadge>
-            <UiButton
-              v-if="group.group"
-              variant="ghost"
-              size="icon"
-              class="size-6"
-              :title="$t('vault.group.rename')"
-              @click="openRename(group)"
+      <div v-else>
+        <VueDraggable
+          v-model="orderedGroups"
+          :animation="150"
+          handle=".group-grip"
+          :delay="250"
+          :delay-on-touch-only="true"
+          ghost-class="opacity-40"
+          :disabled="!canDragGroups"
+          class="space-y-2"
+          @end="commitGroupOrder"
+        >
+          <section v-for="group in orderedGroups" :key="group.key" class="rounded-xl border bg-muted/20 p-3">
+            <header class="mb-3 flex items-center gap-2.5">
+              <!-- The handle is the only drag origin: a section swipe on a phone
+                   must still scroll the board. -->
+              <span
+                v-if="group.group && canDragGroups"
+                class="group-grip grid size-7 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted-foreground hover:text-foreground active:cursor-grabbing"
+                :title="$t('vault.space.reorder')"
+                @click.stop
+              >
+                <GripVertical class="size-4" />
+              </span>
+              <!-- The heading owns the icon now; cards carry fields only. -->
+              <span
+                v-if="group.icon"
+                class="grid size-8 shrink-0 place-items-center rounded-lg"
+                :style="{
+                  backgroundColor: `color-mix(in srgb, ${group.color || group.spaceColor} 16%, transparent)`,
+                  color: group.color || group.spaceColor,
+                }"
+              >
+                <component :is="vaultIcon(group.icon)" class="size-4" />
+              </span>
+              <!-- The title is the edit entry point for custom groups; the
+                   tooltip says so, so no separate pencil button is needed. -->
+              <button
+                v-if="group.group"
+                type="button"
+                class="min-w-0 truncate text-left text-base font-semibold transition-colors hover:text-primary"
+                :title="$t('vault.group.edit')"
+                @click="openGroupEdit(group)"
+              >
+                {{ group.label }}
+              </button>
+              <h2 v-else class="min-w-0 truncate text-base font-semibold">{{ group.label }}</h2>
+              <UiBadge variant="secondary" class="font-normal">{{ group.entries.length }}</UiBadge>
+              <span v-if="vault.activeSpaceId === ALL_SPACES" class="ml-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: group.spaceColor }" />
+                <span class="truncate">{{ group.spaceName }}</span>
+              </span>
+            </header>
+            <VueDraggable
+              v-model="group.entries"
+              :animation="150"
+              handle=".entry-grip"
+              :delay="250"
+              :delay-on-touch-only="true"
+              ghost-class="opacity-40"
+              :disabled="!canDragCards"
+              class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
+              @end="commitEntryOrder(group)"
             >
-              <Pencil class="size-3.5" />
-            </UiButton>
-            <span v-if="vault.activeSpaceId === ALL_SPACES" class="ml-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-              <span class="size-2 shrink-0 rounded-full" :style="{ backgroundColor: group.spaceColor }" />
-              <span class="truncate">{{ group.spaceName }}</span>
-            </span>
-          </header>
-          <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            <VaultEntryCard
-              v-for="entry in group.entries"
-              :key="entry.id"
-              :entry="entry"
-              @open="openDetail(entry)"
-              @edit="openEntry(entry)"
-              @remove="removing = entry"
-            />
-          </div>
-        </section>
-        <p class="text-center text-xs text-muted-foreground">
+              <VaultEntryCard
+                v-for="entry in group.entries"
+                :key="entry.id"
+                :entry="entry"
+                :sortable="canDragCards"
+                @open="openDetail(entry)"
+                @edit="openEntry(entry)"
+                @remove="removing = entry"
+              />
+            </VueDraggable>
+          </section>
+        </VueDraggable>
+        <p class="mt-3 text-center text-xs text-muted-foreground">
           {{ $t('vault.entries', { count: filteredEntries.length }) }}
         </p>
       </div>
@@ -152,15 +264,10 @@ async function removeEntry() {
       >
         <p class="flex items-center gap-2 text-sm text-muted-foreground">
           <Trash2 class="size-4" />
-          {{ removing?.title }}
+          {{ removing?.group || $t('vault.group.none') }}
         </p>
       </UixModal>
-      <UixModal v-model:open="renameOpen" :title="$t('vault.group.rename')" @cancel="renameOpen = false" @confirm="renameGroup">
-        <div class="space-y-1.5">
-          <UiLabel for="group-name">{{ $t('vault.group.name') }}</UiLabel>
-          <UiInput id="group-name" v-model="renameDraft" :placeholder="$t('vault.group.name.placeholder')" />
-        </div>
-      </UixModal>
+      <VaultGroupDialog v-model:open="groupOpen" :space-id="groupTarget?.spaceId ?? ''" :group="groupTarget" />
     </template>
   </ComCtl>
 </template>

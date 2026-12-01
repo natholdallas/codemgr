@@ -14,7 +14,6 @@ const files = ref<{ name: string; text: string }[]>([])
 const errors = ref<{ file: string; message: string }[]>([])
 const mode = ref<'merge' | 'replace'>('merge')
 const target = ref('')
-const extraTags = ref<string[]>([])
 const dragging = ref(false)
 const busy = ref(false)
 const parsed = ref<ParsedEntry[]>([])
@@ -24,26 +23,22 @@ const parsed = ref<ParsedEntry[]>([])
 function parseAll() {
   parsed.value = []
   errors.value = []
-  // Only what the user typed here: the filename is no longer a tag, and each
-  // entry's group comes from its TOML table path.
-  const tags = extraTags.value.map((t) => t.trim()).filter(Boolean)
   for (const file of files.value) {
     try {
-      parsed.value.push(...parseVaultToml(file.text, { file: file.name, baseTags: tags }))
+      parsed.value.push(...parseVaultToml(file.text, { file: file.name }))
     } catch (err) {
       errors.value.push({ file: file.name, message: err instanceof Error ? err.message : String(err) })
     }
   }
 }
 
-watch([extraTags, files], parseAll, { deep: true })
+watch(files, parseAll, { deep: true })
 
 watch(open, (isOpen) => {
   if (!isOpen) return
   files.value = []
   errors.value = []
   parsed.value = []
-  extraTags.value = []
   mode.value = 'merge'
   target.value = props.spaceId && vault.spaces.some((s) => s.id === props.spaceId) ? props.spaceId : (vault.spaces[0]?.id ?? '')
 })
@@ -151,28 +146,16 @@ async function run() {
       </p>
       <p class="text-xs text-muted-foreground">{{ $t('vault.import.group.hint') }}</p>
 
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div class="space-y-1.5">
-          <UiLabel>{{ $t('vault.entry.space') }}</UiLabel>
-          <UiSelect :model-value="target" @update:model-value="setTarget">
-            <UiSelectTrigger class="w-full">
-              <UiSelectValue :placeholder="$t('vault.entry.space')" />
-            </UiSelectTrigger>
-            <UiSelectContent>
-              <UiSelectItem v-for="space in vault.spaces" :key="space.id" :value="space.id">{{ space.name }}</UiSelectItem>
-            </UiSelectContent>
-          </UiSelect>
-        </div>
-        <div class="space-y-1.5">
-          <UiLabel>{{ $t('vault.import.base.tags') }}</UiLabel>
-          <UiTagsInput v-model="extraTags">
-            <UiTagsInputItem v-for="tag in extraTags" :key="tag" :value="tag">
-              <UiTagsInputItemText />
-              <UiTagsInputItemDelete />
-            </UiTagsInputItem>
-            <UiTagsInputInput :placeholder="$t('vault.entry.tags.placeholder')" />
-          </UiTagsInput>
-        </div>
+      <div class="space-y-1.5">
+        <UiLabel>{{ $t('vault.entry.space') }}</UiLabel>
+        <UiSelect :model-value="target" @update:model-value="setTarget">
+          <UiSelectTrigger class="w-full">
+            <UiSelectValue :placeholder="$t('vault.entry.space')" />
+          </UiSelectTrigger>
+          <UiSelectContent>
+            <UiSelectItem v-for="space in vault.spaces" :key="space.id" :value="space.id">{{ space.name }}</UiSelectItem>
+          </UiSelectContent>
+        </UiSelect>
       </div>
 
       <div class="space-y-2">

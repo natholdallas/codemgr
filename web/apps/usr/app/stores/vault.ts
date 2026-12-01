@@ -16,7 +16,7 @@ import {
   sealEnvelope,
   unlockEnvelope,
 } from '~/lib/vault/crypto'
-import { bySidebarOrder, emptyDoc, mergeDocs, normalizeDoc, now, uuid } from '~/lib/vault/merge'
+import { byEntryOrder, bySidebarOrder, emptyDoc, mergeDocs, normalizeDoc, now, uuid } from '~/lib/vault/merge'
 import { deleteRemote, fetchRemote, pushRemote } from '~/lib/vault/remote'
 import {
   clearLocalEnvelope,
@@ -30,7 +30,7 @@ import {
 import { exportSpaceToml } from '~/lib/vault/toml'
 import type { ParsedEntry } from '~/lib/vault/toml'
 import { DEFAULT_SPACE_COLOR, DOC_VERSION, isHexColor, isVaultIcon } from '~/lib/vault/types'
-import type { EntryKind, VaultDoc, VaultEnvelope, VaultEntry, VaultField, VaultRecordField, VaultRecordType, VaultSpace } from '~/lib/vault/types'
+import type { VaultDoc, VaultEnvelope, VaultEntry, VaultField, VaultGroup, VaultRecordField, VaultRecordType, VaultSpace } from '~/lib/vault/types'
 
 export const ALL_SPACES = 'all'
 const SPACE_STORAGE = 'vault:space'
@@ -39,17 +39,18 @@ const RETRY_DELAY = 30_000
 const MIN_MASTER_LENGTH = 8
 
 export interface EntryInput {
-  title: string
   spaceId: string
-  kind: EntryKind
   group: string
-  tags: string[]
   fields: VaultField[]
   typeId?: string
-  icon?: string
-  color?: string
   notes: string
   url: string
+}
+
+export interface GroupInput {
+  name?: string
+  icon?: string
+  color?: string
 }
 
 export interface ImportOptions {
@@ -72,10 +73,8 @@ export const useVaultStore = defineStore('vault', () => {
   const lastSyncAt = ref('')
   const activeSpaceId = ref(ALL_SPACES)
   const query = ref('')
-  const activeKind = ref<EntryKind | 'all'>('all')
   const activeTypeId = ref('')
-  const activeTag = ref('')
-  const sort = ref<'title' | 'updated'>('title')
+  const sort = ref<'manual' | 'updated'>('manual')
 
   // The DEK must never be reactive (a Proxy around a CryptoKey breaks WebCrypto
   // calls) and must never persist outside this closure.
@@ -102,29 +101,21 @@ export const useVaultStore = defineStore('vault', () => {
 
   const filteredEntries = computed(() => {
     const q = query.value.trim().toLowerCase()
-    const kind = activeKind.value
     const typeId = activeTypeId.value
-    const tag = activeTag.value
     let list = scopedEntries.value
-    if (kind !== 'all') list = list.filter((e) => e.kind === kind)
     if (typeId) list = list.filter((e) => e.typeId === typeId)
-    if (tag) list = list.filter((e) => e.tags.includes(tag))
     if (q) {
       list = list.filter((e) => {
         // Matching field values is deliberate: users search for the account or
-        // host they half-remember, not just the entry title.
-        if (e.title.toLowerCase().includes(q)) return true
+        // host they half-remember. The group heading is the visible label now.
+        if (e.group.toLowerCase().includes(q)) return true
         if (e.notes.toLowerCase().includes(q) || e.url.toLowerCase().includes(q)) return true
-        if (e.tags.some((t) => t.toLowerCase().includes(q))) return true
         return e.fields.some((f) => f.key.toLowerCase().includes(q) || f.value.toLowerCase().includes(q))
       })
     }
-    return [...list].sort((a, b) =>
-      sort.value === 'updated' ? b.updatedAt.localeCompare(a.updatedAt) : a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }),
-    )
+    if (sort.value === 'manual') return [...list].sort(byEntryOrder)
+    return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   })
-
-  const allTags = computed(() => [...new Set(liveEntries.value.flatMap((e) => e.tags))].sort())
 
   const spaceCounts = computed(() => {
     const counts: Record<string, number> = {}
@@ -155,6 +146,25 @@ export const useVaultStore = defineStore('vault', () => {
     const entry = requireDoc().entries.find((e) => e.id === id)
     if (!entry) throw new Error('vault:entry.missing')
     return entry
+  }
+
+  /** Position for a record appended to the end of its group. */
+  function nextEntryOrder(spaceId: string, group: string): number {
+    const max = requireDoc().entries.reduce((m, e) => (e.deletedAt || e.spaceId !== spaceId || e.group !== group ? m : Math.max(m, e.order)), -1)
+    return max + 1
+  }
+
+  /**
+   * Create heading metadata for a group the first time it holds a record, so
+   * the section appears below the ones already ordered instead of jumping to
+   * the top by label.
+   */
+  function ensureGroup(spaceId: string, group: string) {
+    if (!group) return
+    const space = liveSpaces.value.find((s) => s.id === spaceId)
+    if (!space || space.groups.some((g) => g.name === group)) return
+    space.groups = [...space.groups, { name: group }]
+    space.updatedAt = now()
   }
 
   async function writeLocal(env: VaultEnvelope) {
@@ -535,6 +545,7 @@ export const useVaultStore = defineStore('vault', () => {
       // Append after the last live space; `liveSpaces` is already in sidebar
       // order, so the new one lands at the bottom of the list.
       order: liveSpaces.value.reduce((max, s) => Math.max(max, s.order + 1), 0),
+      groups: [],
       createdAt: at,
       updatedAt: at,
     }
@@ -652,46 +663,43 @@ export const useVaultStore = defineStore('vault', () => {
   }
 
   async function $addEntry(input: EntryInput): Promise<VaultEntry> {
-    const title = input.title.trim()
-    if (!title) throw new Error('vault:entry.title')
     findSpace(input.spaceId)
     const at = now()
+    const group = input.group.trim()
     const entry: VaultEntry = {
       id: uuid(),
       spaceId: input.spaceId,
-      title,
-      kind: input.kind,
-      group: input.group.trim(),
-      tags: [...new Set(input.tags.map((t) => t.trim()).filter(Boolean))],
+      group,
       fields: input.fields.map((f) => ({ ...f, key: f.key.trim() })),
+      order: nextEntryOrder(input.spaceId, group),
       typeId: input.typeId || undefined,
       notes: input.notes,
       url: input.url.trim(),
       createdAt: at,
       updatedAt: at,
     }
-    if (isVaultIcon(input.icon)) entry.icon = input.icon
-    if (isHexColor(input.color)) entry.color = input.color
     requireDoc().entries.push(entry)
+    ensureGroup(input.spaceId, group)
     await $save()
     return entry
   }
 
   async function $updateEntry(id: string, patch: Partial<EntryInput>) {
     const entry = findEntry(id)
+    const group = patch.group?.trim() ?? entry.group
+    const spaceId = patch.spaceId ?? entry.spaceId
+    // Landing in another group or space means the stored position describes a
+    // different list, so the record appends there instead of keeping it.
+    const moved = entry.group !== group || entry.spaceId !== spaceId
     Object.assign(entry, {
       ...patch,
-      title: patch.title?.trim() ?? entry.title,
-      group: patch.group?.trim() ?? entry.group,
-      tags: patch.tags ? [...new Set(patch.tags.map((t) => t.trim()).filter(Boolean))] : entry.tags,
+      group,
       fields: patch.fields ? patch.fields.map((f) => ({ ...f, key: f.key.trim() })) : entry.fields,
       url: patch.url?.trim() ?? entry.url,
-      // `icon: ''` clears the override; an absent key keeps it.
-      icon: patch.icon !== undefined ? (isVaultIcon(patch.icon) ? patch.icon : undefined) : entry.icon,
-      // Same rule for the card color: `''` falls back to the space color.
-      color: patch.color !== undefined ? (isHexColor(patch.color) ? patch.color : undefined) : entry.color,
       updatedAt: now(),
     })
+    if (moved) entry.order = nextEntryOrder(spaceId, group)
+    ensureGroup(spaceId, group)
     await $save()
   }
 
@@ -703,23 +711,124 @@ export const useVaultStore = defineStore('vault', () => {
   }
 
   /**
-   * Rename a group across one space's live entries. Groups are scoped to a
-   * space, so two spaces may each keep their own `apple` card; an empty name
-   * ungroups.
+   * Apply a dragged order inside one group. Only that group's live records are
+   * renumbered: a search result or another space must not be renumbered by a
+   * list that does not describe it.
    */
-  async function $renameGroup(spaceId: string, from: string, to: string): Promise<void> {
-    const source = from.trim()
-    const target = to.trim()
-    if (source === target) return
+  async function $reorderEntries(spaceId: string, group: string, ids: string[]): Promise<void> {
+    const order = new Map(ids.map((id, i) => [id, i]))
     const at = now()
     let changed = false
     for (const entry of requireDoc().entries) {
-      if (entry.deletedAt || entry.spaceId !== spaceId || entry.group !== source) continue
-      entry.group = target
+      if (entry.deletedAt || entry.spaceId !== spaceId || entry.group !== group) continue
+      const next = order.get(entry.id)
+      if (next === undefined || entry.order === next) continue
+      entry.order = next
       entry.updatedAt = at
       changed = true
     }
-    if (changed) await $save()
+    if (!changed) return
+    await $save()
+  }
+
+  /** Apply a dragged group order inside one space; unlisted groups follow it. */
+  async function $reorderGroups(spaceId: string, names: string[]): Promise<void> {
+    const space = findSpace(spaceId)
+    const byName = new Map(space.groups.map((group) => [group.name, group]))
+    const ordered: VaultGroup[] = []
+    const seen = new Set<string>()
+    for (const raw of names) {
+      const name = raw.trim()
+      const group = byName.get(name)
+      if (!group || seen.has(name)) continue
+      ordered.push(group)
+      seen.add(name)
+    }
+    for (const group of space.groups) {
+      if (!seen.has(group.name)) ordered.push(group)
+    }
+    if (ordered.length === space.groups.length && ordered.every((group, i) => group.name === space.groups[i]?.name)) return
+    space.groups = ordered
+    space.updatedAt = now()
+    await $save()
+  }
+
+  /**
+   * Rename a group and/or set its heading icon and tint. Groups are scoped to a
+   * space, so two spaces may each keep their own `apple` heading. Renaming to
+   * an existing label merges the records into it; an empty name ungroups.
+   */
+  async function $updateGroup(spaceId: string, from: string, patch: GroupInput): Promise<void> {
+    const space = findSpace(spaceId)
+    const source = from.trim()
+    const at = now()
+    let changed = false
+    let sourceIndex = space.groups.findIndex((group) => group.name === source)
+    if (sourceIndex === -1 && source) {
+      // Metadata may be absent in a document written before groups had it; the
+      // entries still name this group, so materialize the heading at the tail.
+      space.groups.push({ name: source })
+      sourceIndex = space.groups.length - 1
+      changed = true
+    }
+    const sourceGroup = sourceIndex === -1 ? null : space.groups[sourceIndex]
+    const target = patch.name !== undefined ? patch.name.trim() : source
+
+    if (sourceGroup) {
+      if (patch.icon !== undefined) {
+        const icon = isVaultIcon(patch.icon) ? patch.icon : undefined
+        if (icon !== sourceGroup.icon) {
+          if (icon) sourceGroup.icon = icon
+          else delete sourceGroup.icon
+          changed = true
+        }
+      }
+      if (patch.color !== undefined) {
+        const color = isHexColor(patch.color) ? patch.color : undefined
+        if (color !== sourceGroup.color) {
+          if (color) sourceGroup.color = color
+          else delete sourceGroup.color
+          changed = true
+        }
+      }
+    }
+
+    if (source !== target) {
+      const targetExists = target ? space.groups.some((group) => group.name === target) : false
+      for (const entry of requireDoc().entries) {
+        if (entry.deletedAt || entry.spaceId !== spaceId || entry.group !== source) continue
+        // A merged group appends to the target list instead of inheriting a
+        // position that described a different set of records.
+        if (target && targetExists) entry.order = nextEntryOrder(spaceId, target)
+        entry.group = target
+        entry.updatedAt = at
+      }
+      // The heading list is keyed by label, so rename in place or drop the
+      // source heading when merging/un-grouping. An ungrouped bucket has no
+      // heading until this operation gives it a name.
+      const current = sourceIndex === -1 ? null : space.groups[sourceIndex]
+      if (target) {
+        if (!current) {
+          if (!targetExists) space.groups.push({ name: target })
+        } else if (!targetExists) {
+          current.name = target
+        } else {
+          const destination = space.groups.find((group) => group.name === target)
+          if (destination) {
+            if (!destination.icon && current.icon) destination.icon = current.icon
+            if (!destination.color && current.color) destination.color = current.color
+          }
+          space.groups.splice(sourceIndex, 1)
+        }
+      } else if (current) {
+        space.groups.splice(sourceIndex, 1)
+      }
+      changed = true
+    }
+
+    if (!changed) return
+    space.updatedAt = at
+    await $save()
   }
 
   function matchExisting(parsed: ParsedEntry, spaceId: string, entries: VaultEntry[]): VaultEntry | undefined {
@@ -731,44 +840,41 @@ export const useVaultStore = defineStore('vault', () => {
   }
 
   function applyParsed(target: VaultEntry | undefined, parsed: ParsedEntry, spaceId: string, at: string): VaultEntry {
+    // An explicit `__group` in the file wins; otherwise a re-import keeps the
+    // group the user renamed by hand.
+    const group = parsed.groupExplicit || !target ? parsed.group : target.group || parsed.group
     if (target) {
       // Re-importing a deleted record revives it: the user is asserting it
       // exists, which beats the tombstone.
+      const moved = target.spaceId !== spaceId || target.group !== group
       delete target.deletedAt
       Object.assign(target, {
         spaceId,
-        title: parsed.title,
-        kind: parsed.kind,
-        // A group the user renamed by hand survives a re-import of the original
-        // file; only a file that spells out `__group` may overwrite it.
-        group: parsed.groupExplicit ? parsed.group : target.group || parsed.group,
-        tags: parsed.tags,
+        group,
         fields: parsed.fields,
         notes: parsed.notes,
         url: parsed.url,
         source: parsed.source,
-        // A file that carries no `__color` must not wipe a card color the user
-        // picked after exporting it.
-        color: parsed.color ?? target.color,
+        order: moved ? nextEntryOrder(spaceId, group) : target.order,
         updatedAt: at,
       })
+      ensureGroup(spaceId, group)
       return target
     }
-    return {
+    const entry: VaultEntry = {
       id: parsed.meta.id || uuid(),
       spaceId,
-      title: parsed.title,
-      kind: parsed.kind,
-      group: parsed.group,
-      tags: parsed.tags,
+      group,
       fields: parsed.fields,
+      order: nextEntryOrder(spaceId, group),
       notes: parsed.notes,
       url: parsed.url,
-      color: parsed.color,
       source: parsed.source,
       createdAt: at,
       updatedAt: at,
     }
+    ensureGroup(spaceId, group)
+    return entry
   }
 
   async function $importToml(options: ImportOptions): Promise<{ created: number; updated: number }> {
@@ -903,16 +1009,13 @@ export const useVaultStore = defineStore('vault', () => {
     lastSyncAt,
     activeSpaceId,
     query,
-    activeKind,
     activeTypeId,
-    activeTag,
     sort,
     spaces: liveSpaces,
     entries: liveEntries,
     types: liveTypes,
     disabledPresets,
     filteredEntries,
-    allTags,
     spaceCounts,
     $init,
     $create,
@@ -935,7 +1038,9 @@ export const useVaultStore = defineStore('vault', () => {
     $addEntry,
     $updateEntry,
     $removeEntry,
-    $renameGroup,
+    $reorderEntries,
+    $updateGroup,
+    $reorderGroups,
     $importToml,
     $exportSpaceToml,
     $changeMaster,

@@ -7,7 +7,6 @@
 //
 // Changing the master password re-wraps the same DEK, so the ciphertext (and
 // every other device's copy) stays readable.
-import { DOC_VERSION } from './types'
 import type { VaultDoc, VaultEnvelope } from './types'
 
 export const KDF_ITERATIONS = 600_000
@@ -67,7 +66,11 @@ async function decryptDoc(dek: CryptoKey, iv: Uint8Array, data: string): Promise
   }
   try {
     const doc = JSON.parse(new TextDecoder().decode(plain)) as VaultDoc
-    if (!doc || (doc.v !== 1 && doc.v !== 2 && doc.v !== DOC_VERSION) || !Array.isArray(doc.spaces) || !Array.isArray(doc.entries)) {
+    // Shape only. The accepted document versions live in normalizeDoc, which
+    // owns the migration of every older shape; repeating that list here is how
+    // a DOC_VERSION bump silently made the previous release's vaults unreadable
+    // (the v3 gate was missing when DOC_VERSION moved to 4).
+    if (!doc || typeof doc.v !== 'number' || !Array.isArray(doc.spaces) || !Array.isArray(doc.entries)) {
       throw new Error(CORRUPT)
     }
     return doc

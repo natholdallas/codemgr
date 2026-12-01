@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { Copy, Eye, EyeOff, Pencil, StickyNote, Trash2 } from '@lucide/vue'
-import { vaultIcon } from '~/lib/vault/icons'
-import { KIND_META } from '~/lib/vault/kinds'
 import type { VaultEntry, VaultField } from '~/lib/vault/types'
 
 const props = defineProps<{ entry: VaultEntry | null }>()
@@ -11,7 +9,7 @@ const emit = defineEmits<{
   remove: []
 }>()
 
-const isSecret = (field: VaultField) => field.secret || (props.entry?.kind === 'key' && field.key.toLowerCase() === 'value')
+const isSecret = (field: VaultField) => field.secret
 
 // Reveal state is per field index and resets when another entry is opened, so a
 // password revealed once is not still visible on the next entry.
@@ -22,14 +20,15 @@ watch(
     revealed.value = {}
   },
 )
-const meta = computed(() => (props.entry ? KIND_META[props.entry.kind] : KIND_META.custom))
-const icon = computed(() => (props.entry ? (vaultIcon(props.entry.icon) ?? meta.value.icon) : KIND_META.custom.icon))
+// The group heading is the record's title; the format is the only label left
+// below it.
+const groupLabel = computed(() => props.entry?.group || $t('vault.group.none'))
 // Same rule as the card: empty values have nothing to show, and `__` keys are
 // import metadata that older parsers stored as ordinary fields.
 const fields = computed(() => (props.entry?.fields ?? []).filter((f) => f.value.trim() !== '' && !f.key.startsWith('__')))
+// One `key: value` line per field, so the clipboard matches the sheet rows.
+const copyAll = computed(() => fields.value.map((f) => `${f.key}: ${f.value}`).join('\n'))
 const vault = useVaultStore()
-// The format name is more useful than the generic kind once a record follows
-// one.
 const formatName = computed(() => {
   const typeId = props.entry?.typeId
   if (!typeId) return ''
@@ -41,19 +40,16 @@ const formatName = computed(() => {
   <UiSheet v-model:open="open">
     <UiSheetContent side="right" class="flex w-full flex-col gap-0 p-0 sm:max-w-md">
       <template v-if="entry">
-        <UiSheetHeader class="space-y-2 border-b p-4 pr-12">
-          <div class="flex items-center gap-3">
-            <span :class="['grid size-9 shrink-0 place-items-center rounded-lg', meta.tile]">
-              <component :is="icon" class="size-4.5" />
-            </span>
-            <div class="min-w-0">
-              <UiSheetTitle class="truncate">{{ entry.title }}</UiSheetTitle>
-              <UiSheetDescription class="truncate">{{ formatName || $t(`vault.kind.${entry.kind}`) }}</UiSheetDescription>
-            </div>
+        <UiSheetHeader class="flex flex-row items-start justify-between gap-2 space-y-0 border-b p-4 pr-12">
+          <div class="min-w-0 space-y-1">
+            <UiSheetTitle class="truncate">{{ groupLabel }}</UiSheetTitle>
+            <UiSheetDescription v-if="formatName" class="truncate">{{ formatName }}</UiSheetDescription>
           </div>
-          <div v-if="entry.tags.length" class="flex flex-wrap gap-1.5">
-            <UiBadge v-for="tag in entry.tags" :key="tag" variant="secondary" class="font-normal">{{ tag }}</UiBadge>
-          </div>
+          <span v-if="fields.length" @click.stop>
+            <UixCopyable :text="copyAll" :title="$t('vault.copyAll')" class="size-7 justify-center">
+              <Copy class="size-4" />
+            </UixCopyable>
+          </span>
         </UiSheetHeader>
 
         <UiScrollArea class="min-h-0 flex-1">
@@ -73,7 +69,7 @@ const formatName = computed(() => {
                     <EyeOff v-if="revealed[i]" class="size-3.5" />
                     <Eye v-else class="size-3.5" />
                   </UiButton>
-                  <UixCopyable :text="field.value" class="size-7 justify-center">
+                  <UixCopyable :text="field.value" :title="$t('vault.copy')" class="size-7 justify-center">
                     <Copy class="size-3.5" />
                   </UixCopyable>
                 </div>
