@@ -16,7 +16,7 @@ const verificationSubject = "Codemgr Vault verification code"
 
 // VerificationCodeTPL builds a verification-code message using DefaultStyle.
 func VerificationCodeTPL(name, email, code string) *Message {
-	return verificationCodeMessage(DefaultStyle, name, email, code)
+	return verificationCodeMessage(StyleApple, name, email, code)
 }
 
 // VerificationCodeStyledTPL builds a verification-code message using the given
