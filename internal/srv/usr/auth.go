@@ -35,9 +35,12 @@ type CodeIn struct {
 } //	@name	UsrCodeIn
 
 // CodeSent is the only answer the code endpoints give: whether the address is
-// registered must never be observable.
+// registered must never be observable. Sent is false when the per-address
+// cooldown suppressed the request; RetryAfter is always the number of seconds
+// left before another code may be requested.
 type CodeSent struct {
-	Sent bool `json:"sent"`
+	Sent       bool `json:"sent"`
+	RetryAfter int  `json:"retry_after"`
 } //	@name	UsrCodeSent
 
 // SignUpIn registers an account after the email code is verified.
@@ -99,7 +102,7 @@ func sendCode(purpose, email, code string) {
 // SignUpCode godoc
 //
 //	@Summary		Send a registration verification code
-//	@Description	Emails a 6-digit code. The response is identical whether or not the address is already registered.
+//	@Description	Emails a 6-digit code. The response is identical whether or not the address is already registered; retry_after reports the seconds left before another request is accepted.
 //	@Tags			usrAuth
 //	@ID				usrSignUpCode
 //	@Accept			json
@@ -125,7 +128,7 @@ func SignUpCode(c fiber.Ctx) error {
 	// /signup call must behave identically for both, otherwise it becomes an
 	// account-existence oracle. Only registered addresses get a notice instead
 	// of a code, and only unregistered ones get the code mail.
-	code, skipped, ferr := issueCode(purposeSignUp, email)
+	code, skipped, retryAfter, ferr := issueCode(purposeSignUp, email)
 	if ferr != nil {
 		return ferr
 	}
@@ -142,7 +145,7 @@ func SignUpCode(c fiber.Ctx) error {
 			sendCode(purposeSignUp, email, code)
 		}
 	}
-	return c.JSON(CodeSent{Sent: true})
+	return c.JSON(CodeSent{Sent: !skipped, RetryAfter: retryAfter})
 }
 
 // SignUp godoc
@@ -198,7 +201,7 @@ func SignUp(c fiber.Ctx) error {
 // SendCode godoc
 //
 //	@Summary		Send a sign-in verification code
-//	@Description	Emails a 6-digit code to a registered address. The response is identical for unknown addresses, which are never sent a message.
+//	@Description	Emails a 6-digit code to a registered address. The response is identical for unknown addresses, which are never sent a message; retry_after reports the seconds left before another request is accepted.
 //	@Tags			usrAuth
 //	@ID				usrSendCode
 //	@Accept			json
@@ -223,14 +226,14 @@ func SendCode(c fiber.Ctx) error {
 	if _, err := db.FindUserByEmail(db.Tx, email); err == nil {
 		registered = true
 	}
-	code, skipped, ferr := issueCode(purposeLogin, email)
+	code, skipped, retryAfter, ferr := issueCode(purposeLogin, email)
 	if ferr != nil {
 		return ferr
 	}
 	if !skipped && registered {
 		sendCode(purposeLogin, email, code)
 	}
-	return c.JSON(CodeSent{Sent: true})
+	return c.JSON(CodeSent{Sent: !skipped, RetryAfter: retryAfter})
 }
 
 // LoginPassword godoc

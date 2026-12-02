@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { toTypedSchema } from '@vee-validate/zod'
 import z from 'zod'
+import { toast } from 'vue-sonner'
 import { Apis, CodeIn, EmailCodeIn } from '~/lib/sdk'
 
 defineProps<{
@@ -23,13 +24,25 @@ const { remaining, start } = useCodeCooldown()
 const { loading: sending, send: sendCode } = useRequest(
   () => Apis.Auth.sendCode({ data: inst(CodeIn, { email: model.value.email }) }),
   { immediate: false },
-).onSuccess(start)
+).onSuccess(({ data }) => {
+  if (data.sent) toast.success($t('auth.code.sent', { s: data.retry_after }))
+  else toast.info($t('auth.code.wait', { s: data.retry_after }))
+  start(data.retry_after)
+})
 
-// A missing address would only produce a 400; wait until there is something to
-// send to.
-function requestCode() {
-  if (sending.value || remaining.value > 0 || !model.value.email) return
-  sendCode()
+// A missing or malformed address only produces a 400; answer immediately
+// instead of leaving the button looking dead.
+async function requestCode() {
+  if (sending.value || remaining.value > 0) return
+  if (!z.string().email().safeParse(model.value.email).success) {
+    toast.warning($t('auth.email.invalid'))
+    return
+  }
+  try {
+    await sendCode()
+  } catch {
+    // The SDK response handler already toasts the failure.
+  }
 }
 </script>
 

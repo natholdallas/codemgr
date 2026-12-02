@@ -88,6 +88,8 @@ export default {
   'auth.code.length': 'コードは 6 桁です',
   'auth.send.code': 'コードを送信',
   'auth.resend': '{s} 秒後に再送信',
+  'auth.code.sent': '認証コードを送信しました。{s} 秒後に再送信できます',
+  'auth.code.wait': '認証コードは既に送信済みです。{s} 秒後にお試しください',
   'auth.tab.password': 'パスワード',
   'auth.tab.email': 'メールコード',
   'auth.tab.signup': '登録',

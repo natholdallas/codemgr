@@ -88,6 +88,8 @@ export default {
   'auth.code.length': '驗證碼為 6 位數',
   'auth.send.code': '傳送驗證碼',
   'auth.resend': '{s} 秒後重新傳送',
+  'auth.code.sent': '驗證碼已傳送，{s} 秒後可重新傳送',
+  'auth.code.wait': '驗證碼已傳送過，請 {s} 秒後再試',
   'auth.tab.password': '密碼',
   'auth.tab.email': '電子郵件驗證碼',
   'auth.tab.signup': '註冊',

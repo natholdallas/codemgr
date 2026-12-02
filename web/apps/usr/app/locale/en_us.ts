@@ -88,6 +88,8 @@ export default {
   'auth.code.length': 'The code is 6 digits',
   'auth.send.code': 'Send code',
   'auth.resend': 'Resend in {s}s',
+  'auth.code.sent': 'Verification code sent. You can resend in {s}s',
+  'auth.code.wait': 'A code was already sent. Try again in {s}s',
   'auth.tab.password': 'Password',
   'auth.tab.email': 'Email code',
   'auth.tab.signup': 'Register',
