@@ -9,6 +9,7 @@
     "frontendDist": "../dist/public"
   },
   "app": {
+    "appDirectoriesOverride": "$DATA/codemgr/usr",
     "windows": [
       {
         "label": "main",
