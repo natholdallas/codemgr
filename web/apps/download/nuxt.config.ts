@@ -12,7 +12,7 @@ export default defineNuxtConfig({
     enabled: false,
   },
   devServer: {
-    port: 3002,
+    port: Number(process.env.PORT) || 3002,
   },
 
   css: [

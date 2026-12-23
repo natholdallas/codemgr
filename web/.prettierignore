@@ -6,3 +6,5 @@ pnpm-workspace.yaml
 **/tauri
 **/dist
 **/src-tauri
+# Vendored shared Nuxt modules (own .prettierrc)
+packages/natholdallas

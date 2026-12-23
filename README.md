@@ -24,7 +24,7 @@ single `main.sh` that owns init, build, and deploy.
 | Frontend — admin | Nuxt 4, Vuetify, Tailwind v4 | `web/apps/adm/` (:3001) |
 | Frontend — download | Nuxt 4, shadcn-vue | `web/apps/download/` (:3002) |
 | API docs / SDK | swag → `docs/swagger.json` → alova/wormhole → typed SDK | `web/packages/apiclient/` |
-| Shared Nuxt modules | Git submodule of optional modules (alova, i18n, infra, pinia, shadcn, vuetify, tauri, ...) | `web/packages/natholdallas/` |
+| Shared Nuxt modules | Vendored optional modules (alova, i18n, infra, pinia, shadcn, vuetify, tauri, ...; tracked as regular files) | `web/packages/natholdallas/` |
 | Ops | systemd (default) or tmux, nginx/caddy site config, per-server env builds | `main.sh`, `assets/` |
 
 ```mermaid
@@ -80,10 +80,9 @@ flowchart LR
 ## Quick start
 
 ```bash
-# submodules carry the shared Nuxt modules
-git clone --recurse-submodules <repo> codemgr && cd codemgr
+git clone <repo> codemgr && cd codemgr
 
-./main.sh init        # gowatch + swag, submodule init, swagger, SDK, go mod tidy, pnpm install
+./main.sh init        # gowatch + swag, swagger, SDK, go mod tidy, pnpm install
 ./main.sh copyfile    # assets/conf.toml -> conf.toml, assets/nuxt.env* -> each app
 
 # generate the three 32-char secrets, then paste them into conf.toml
@@ -93,8 +92,13 @@ go build -o bin/backend . && ./bin/backend --gensec
 ./main.sh dev
 ```
 
-`./main.sh dev` opens a tmux session with one window for `gowatch` (Go hot reload) and one
-per app (`pnpm dev`), so user/admin/download run on ports 3000/3001/3002.
+`./main.sh dev` allocates a free port slot (20000–29999: api + one port per app),
+stores it in `${XDG_CACHE_HOME:-$HOME/.cache}/<pname>-dev-data-<repo-path-hash>`, patches the local `conf.toml` (`[app] port`
+and `[cors] dev`), and injects `PORT` / `NUXT_PUBLIC_API_BASE` into each frontend. The
+tmux session has one window for `gowatch` (Go hot reload) and one per app in `apps[]`
+(`pnpm dev`), so user/admin/download run on their allocated ports. Subcommands:
+`./main.sh dev status`, `./main.sh dev stop`, `./main.sh dev restart`,
+`./main.sh dev open [app|api]`, `./main.sh dev tauri [usr|adm]`.
 
 > `conf.toml` is gitignored and holds real secrets. `crypto.key` seals identifiers and media
 > files; rotating it makes already-sealed rows and files unreadable, so every server sharing
@@ -112,9 +116,9 @@ no code changes are needed to add an app, server, or domain.
 
 | Command | Purpose |
 | :-- | :-- |
-| `./main.sh init` | First-time setup: tools, submodules, swagger + SDK, `go mod tidy`, `pnpm install` |
+| `./main.sh init` | First-time setup: tools, swagger + SDK, `go mod tidy`, `pnpm install` |
 | `./main.sh copyfile [--force]` | Copy config/env templates; `conf.toml` is only written when absent unless `--force` |
-| `./main.sh dev [restart\|stop]` | Start/restart/stop the tmux dev session |
+| `./main.sh dev [status\|stop\|restart\|open\|tauri]` | Manage the local dev instance (dynamic 20000–29999 ports, XDG cache state file, patched `conf.toml`) |
 | `./main.sh build` | Backend + SDK, then every app for the **default** server |
 | `./main.sh docs` | `swag fmt` + `swag init`, regenerate the frontend SDK |
 | `./main.sh deploy` | Build once, then ship to **every** server in `servers[]` |
@@ -290,7 +294,7 @@ Generated SDK files (`index.ts`, `createApis.ts`, `apiDefinitions.ts`, `globals.
 │   ├── apps/{usr,adm,download}/
 │   └── packages/
 │       ├── apiclient/      # swagger -> alova SDK generator
-│       └── natholdallas/   # shared Nuxt modules (submodule)
+│       └── natholdallas/   # shared Nuxt modules (vendored; regular files)
 ├── assets/                 # conf/env templates, nginx/caddy, systemd unit
 ├── docs/                   # generated swagger (gitignored)
 └── scripts/lint.sh         # backend lint gate

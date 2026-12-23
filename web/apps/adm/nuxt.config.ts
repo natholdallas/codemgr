@@ -22,7 +22,7 @@ export default defineNuxtConfig({
     enabled: false,
   },
   devServer: {
-    port: 3001,
+    port: Number(process.env.PORT) || 3001,
   },
 
   css: [

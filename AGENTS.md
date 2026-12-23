@@ -4,13 +4,13 @@
 
 - **`./main.sh`** — unified CLI for all operations (not `go build`, not `make`)
 - **Server & app registries** (`main.sh` top section): `apps[]`, `servers[]`, `app_env[]` drive every build/deploy command. Edit them to add/remove servers or frontend apps — no code changes needed (see "Configuration" below).
-- `./main.sh dev [restart|stop]` — starts tmux session: window 0 = Go hot-reload (gowatch), then one window per app in `apps[]` (`pnpm dev`); `restart`/`stop` kill the session
+- `./main.sh dev [status|stop|restart|open [app|api]|tauri [usr|adm]]` — manages the local dev stack. Allocates a free per-repo port slot (20000–29999: api + one port per `apps[]` entry), writes the dev state file `${XDG_CACHE_HOME:-$HOME/.cache}/<pname>-dev-data-<repo-path-hash>`, patches the local `conf.toml` (`[app] port` and `[cors] dev`), and starts a tmux session with window 0 = Go hot-reload (gowatch) then one window per app in `apps[]` (`pnpm dev`), injecting `PORT` and `NUXT_PUBLIC_API_BASE`. `status` reports this repo's instance (exit 0/1/2); `stop`/`restart` stop/recreate the session (restart reuses its port slot); `open [app|api]` opens apps or swagger; `tauri [usr|adm]` attaches Tauri dev to the running frontend.
 - `./main.sh build` — backend + SDK (`build_core`, sequential: swag → `go build` ∥ `gen:api`) and **then** the frontends for the **default server** (`build_front`). They are sequential on purpose: `pnpm generate` imports the generated SDK, so building while `gen:api` rewrites `app/lib/sdk` races
 - `./main.sh deploy [--skip-build] [--force-service] [--allow-placeholder-env]` — builds backend+SDK **once**, then for **EACH server in `servers[]`**: rebuilds every app with that server's env, zips, rsyncs, and (re)starts the service. **Target mode (`tmux` | `systemctl`, default `systemctl`) is chosen by editing `deploy_mode` at the top of `main.sh`** — there is no `deploy-tmux`/`deploy-systemctl` subcommand or `--use-systemctl` flag. `--skip-build` reuses artifacts and warns (via each app's `dist/.built-for` marker) when they were built for a different server. `--allow-placeholder-env` bypasses the guard that otherwise aborts when an app would ship `localhost`/`example.com` as its API base
 - `./main.sh servers` — list available servers/apps from the registries
 - `./main.sh docs` — `swag fmt && swag init --parseDependency --parseInternal`, then regenerates the frontend SDK via `pnpm gen:api` (alova/wormhole)
 - `./main.sh copyfile [--force]` — copies `assets/conf.toml` → `conf.toml` **only when absent** (an existing `conf.toml` holds the JWT secrets; `--force` overwrites it), then `assets/nuxt.env` → each app's `.env` and `assets/nuxt.env.production` → each app's `.env.production`
-- `./main.sh init` — first-time: installs gowatch/swag, inits submodules, `go mod tidy`, `pnpm install`
+- `./main.sh init` — first-time: installs gowatch/swag, `go mod tidy`, `pnpm install`
 - `./main.sh synconf [server]` — rsync `conf.toml` to the mode-appropriate remote dir of `[server]` (default: first server in `servers[]`)
 - `./main.sh webconf [server]` — when `web_server != none`, generate & install the nginx/caddy site config on `[server]` from `domains[]` and reload it (no redeploy). `deploy` also runs this automatically after each server.
 - `./main.sh serverlog [server] [once|lines]` — tail remote `journalctl -u <name>` (default follows; requires limited sudo)
@@ -48,7 +48,7 @@ Go backend (Fiber v3)         Nuxt 3 frontends (pnpm workspace)
 
 web/apps/usr/  (port 3000) — shadcn-vue + TailwindCSS + Tauri v2
 web/apps/adm/  (port 3001) — Vuetify + TailwindCSS (v4, CSS-first via `app/assets/styles/css/tailwind.css`; layer order declared in `public/layers.css`)
-web/packages/natholdallas/ — git submodule of shared, optional Nuxt modules (see "Shared Nuxt modules" below)
+web/packages/natholdallas/ — vendored shared, optional Nuxt modules (regular tracked files; see "Shared Nuxt modules" below)
 web/packages/apiclient/   — build-time SDK codegen tool, not a Nuxt module (see "Swagger → Frontend SDK" below)
 ```
 
@@ -277,7 +277,7 @@ Flags are defined in `internal/conf/flag.go` and dispatched in `internal/flag/fl
 ## Frontend specifics
 
 - **Package manager:** pnpm@12.21.0 (enforced in `web/package.json` `packageManager`)
-- **Workspace packages:** `apps/*` (Nuxt apps), `packages/*` (build-time tooling — currently `apiclient`, the SDK codegen), `packages/natholdallas/*` (shared Nuxt modules, git submodule)
+- **Workspace packages:** `apps/*` (Nuxt apps), `packages/*` (build-time tooling — currently `apiclient`, the SDK codegen), `packages/natholdallas/*` (vendored shared Nuxt modules, regular tracked files)
 - **Prod build:** `pnpm generate` (SSG / static generation via `nuxt generate --dotenv .env.production`), not `nuxt build`. Root script `pnpm gen` (`pnpm -F adm -F usr --parallel generate`) runs both apps' SSG in parallel — distinct from `pnpm gen:api` (SDK generation)
 - **SSR disabled:** both apps set `ssr: false`
 - **Formatting:** `pnpm format` (Prettier) — run from `web/` dir. Config: no semis, single quotes, 120 print width, 2-space indent
@@ -286,18 +286,18 @@ Flags are defined in `internal/conf/flag.go` and dispatched in `internal/flag/fl
 - **Build warning suppressions (copy these when adding an app):** Tailwind 4 emits `oklch(from …)` and nested `calc()`-in-`var()` that cssnano's `postcss-calc` cannot parse, so each app sets `postcss.plugins.cssnano = { preset: ['default', { calc: false }] }` (only the calc transform is skipped). Each app also disables Rolldown's `pluginTimings` diagnostic (`vite.build.rolldownOptions.checks.pluginTimings = false`) and filters two upstream-only Nitro warnings in `nitro.rollupConfig.onwarn`: `CIRCULAR_DEPENDENCY` (nitro/i18n/icon runtime graph, already hidden by Nitro's default handler) and the h3 v1 `UNUSED_EXTERNAL_IMPORT` for `H3Error`/`H3Event`/`deleteCookie`.
 - **Env vars:** `NUXT_PUBLIC_API_BASE` (backend URL), `NUXT_PUBLIC_SITE_URL`, `ENABLE_PWA`, `ENABLE_SEO`
 - **Env files:** `.env` (dev) from `assets/nuxt.env`, `.env.production` (prod) from `assets/nuxt.env.production`, both copied by `./main.sh copyfile`. `deploy` **refuses** to ship a bundle whose `NUXT_PUBLIC_API_BASE` is still `localhost`/`example.com` unless `--allow-placeholder-env` is passed; set the override to `same-origin` for a single-host (reverse-proxied) deployment.
-- **Shared packages:** git submodule at `web/packages/natholdallas` → `https://github.com/natholdallas/nuxt-modules.git`
+- **Shared packages:** vendored shared Nuxt modules at `web/packages/natholdallas` (regular tracked files, originally from `https://github.com/natholdallas/nuxt-modules.git`; no init step)
 - **Test utils:** configured via `.nuxtrc`: `setups.@nuxt/test-utils="4.4.0"` — test with `nuxi test` from app dir
 
 ## Shared Nuxt modules (web/packages/natholdallas/)
 
-Every package under `web/packages/natholdallas/` is a **Nuxt module** (each exposes a `defineNuxtModule` in its `index.ts`). They are **optional** — an app only loads the ones it lists in its `nuxt.config.ts` `modules` and declares as `@natholdallas/*` `workspace:*` deps. This directory is a **git submodule** (shared across projects) pointing at `nuxt-modules.git`. Changes are committed inside the submodule and the pointer is bumped in this repo — keep both commits together so a checkout is never left with a dangling pointer. Two rules keep apps healthy:
+Every package under `web/packages/natholdallas/` is a **Nuxt module** (each exposes a `defineNuxtModule` in its `index.ts`). They are **optional** — an app only loads the ones it lists in its `nuxt.config.ts` `modules` and declares as `@natholdallas/*` `workspace:*` deps. This directory is **vendored** as regular tracked files (shared across projects, originally `nuxt-modules.git`); `renewal` keeps the files in place. Two rules keep apps healthy:
 
 - **Modules must not assign `runtimeConfig.public.*`.** Module setup runs after `nuxt.config.ts`, so doing so silently overrides the app. `apiBase` is declared by each app and fed by `main.sh` from `domains[]`/`app_env`.
 - **Modules declare everything they import.** Packages used only by app-level components belong in the app; otherwise apps end up relying on hoisted phantom dependencies.
 
 - **`alova`** — registers the alova runtime auto-imports (`lib/`). Provides the runtime side (alova instance, `Api`, `Apis`) that the generated SDK in `app/lib/sdk/` builds on. Used by both apps.
-- **`i18n`** — wraps `@nuxtjs/i18n`. Ships the **globally stored shared translation keys** in `locale/*.ts` (`zh_cn`, `en_us`, `zh_tw`, `ja_jp`). **Do NOT modify these** — they are the global key set. To change or add translations, edit the **project's own i18n files** (`web/apps/<app>/app/locale/*.ts`), which import and spread the shared dict (e.g. `import zh from '@natholdallas/i18n/locale/zh_cn'` then `...zh`) and layer app-specific keys on top. The submodule locales should stay untouched so every project gets the same base keys.
+- **`i18n`** — wraps `@nuxtjs/i18n`. Ships the **globally stored shared translation keys** in `locale/*.ts` (`zh_cn`, `en_us`, `zh_tw`, `ja_jp`). **Do NOT modify these** — they are the global key set. To change or add translations, edit the **project's own i18n files** (`web/apps/<app>/app/locale/*.ts`), which import and spread the shared dict (e.g. `import zh from '@natholdallas/i18n/locale/zh_cn'` then `...zh`) and layer app-specific keys on top. The shared locales should stay untouched so every project gets the same base keys.
 - **`infra`** — bundles the common infra modules: `@nuxtjs/seo`, `@nuxt/icon`, `@vite-pwa/nuxt`, `@nuxtjs/device`, `@vueuse/nuxt`, `dayjs-nuxt`, `nuxt-og-image`, `@nuxt/eslint`, `@nuxt/test-utils`. Enables Nuxt 4 compatibility (`compatibilityVersion: 4`, typed pages, vite env API) and sets PWA/dayjs defaults. It does **not** touch `runtimeConfig.public.apiBase` — each app declares that itself (bundle analysis is opt-in via `ANALYZE=true`). Also auto-imports shared components (`PwaProvider`) and composables (`crud`, `routes`, `interval`). Used by both apps (adm via `vuetify`, usr via `shadcn`).
 - **`pinia`** — wraps `@pinia/nuxt`; enables Pinia stores (`useAuthStore`, ...). Used by both apps (the SDK's `beforeRequest` reads the access token from `useAuthStore()`).
 - **`shadcn`** — the shadcn-vue module (usr app): depends on `@natholdallas/i18n`, bundles `shadcn-nuxt` + Tailwind v4 (`@tailwindcss/vite`) + reka-ui + vee-validate/zod, and registers `Uix`-prefixed module components (`Form`, `DataTable`, `Field`, `Modal`, ...). Chart/carousel/input-otp packages (`@unovis/vue`, `embla-carousel-vue`, `vue-input-otp`) are declared by the **app**, since only app-level components use them.
@@ -332,7 +332,7 @@ Changing/adding an API = edit the swag annotations + run `./main.sh docs`.
 
 ## Project scaffolding
 
-- **`./main.sh renewal <name>`** — renames the entire project. Replaces all `codemgr` strings, deletes `.git`, removes/re-adds submodule, inits fresh git repo. Copies config/env files first. **Irreversible** — prompts for confirmation.
+- **`./main.sh renewal <name>`** — renames the entire project. Replaces all `codemgr` strings, deletes `.git`, keeps `web/packages/natholdallas` vendored as regular files, inits fresh git repo. Copies config/env files first. **Irreversible** — prompts for confirmation.
 
 ## Order of operations
 
@@ -346,7 +346,7 @@ build → deploy
 - `conf.toml` is gitignored — must run `./main.sh copyfile` or manually copy `assets/conf.toml` before running
 - `secret.adm` and `secret.usr` are validated as required — the app won't start without them
 - The swagger UI is served at `/doc/api/v1` (mounted in `internal/srv/srv.go:41`) only when `app.swagger = true` in `conf.toml` (default `false`); the spec is still written to `docs/` regardless
-- Frontend `nuxt.config.ts` imports from `@natholdallas/*` workspace packages — these come from the git submodule
+- Frontend `nuxt.config.ts` imports from `@natholdallas/*` workspace packages — these come from the vendored shared modules
 - The `internal/conf` package `init()` function runs on import (loads flags and app config before `main()`)
 - The generated SDK (`web/apps/*/app/lib/sdk/`) and the swagger spec (`docs/`) are both **gitignored** — always regenerate via `./main.sh docs`, never commit them
 - `swag` is pinned to **v2.0.0-rc5** in `go.mod` (`github.com/swaggo/swag/v2`) and installed by `./main.sh init` via `go install github.com/swaggo/swag/v2/cmd/swag@v2.0.0-rc5`. If `swag --version` differs, reinstall with the v2 command above

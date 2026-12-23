@@ -25,7 +25,7 @@ export default defineNuxtConfig({
     enabled: false,
   },
   devServer: {
-    port: 3000,
+    port: Number(process.env.PORT) || 3000,
   },
 
   // Tauri has no history fallback, so the desktop build uses hash routing.
